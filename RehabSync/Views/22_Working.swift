@@ -333,14 +333,17 @@ struct Working22: View {
 
     /// **髖屈曲角**的**上緣**判定門檻（度）：`髖屈曲角 >= targetAngle` 開始讀秒。
     ///
-    /// 來源是 `exercise.target_angle`（migration v12，`exercise_id = 22` 是 50），
-    /// 查不到才用保底值。
-    /// 🔴 **不要在任何地方寫死 50** —— 值的權威在資料庫，字面值只存在於
+    /// 來源是 `exercise.target_angle`（預設 30：v12 填 50，v15 改成 30，
+    /// settings-plan.md 附錄 C），查不到才用保底值。
+    /// 🔴 **不要在任何地方寫死門檻** —— 值的權威在資料庫，字面值只存在於
     /// `Exercise.fallbackTargetAngle`（working2-database-port-plan.md §22.3）。
     ///
-    /// ⚠️ `Exercise.fallbackTargetAngle` 是 **45**，對動作 22 是錯的（正確值 50）。
-    /// 走到 fallback 時整場遊戲會比應有標準寬鬆 5 度，而且畫面上看不出異常
+    /// ⚠️ `Exercise.fallbackTargetAngle` 是 **45**，對動作 22 是錯的（預設值 30）。
+    /// 走到 fallback 時整場遊戲會比應有標準嚴格 15 度，而且畫面上看不出異常
     /// （快照也存 45、卡片跟著顯示 45）。唯一的痕跡是下面那行 log。
+    ///
+    /// ⚠️ 預設 30 與 `releaseAngleThreshold = 25` 之間的遲滯帶只剩 **5 度**
+    /// （settings-plan.md §2、附錄 C.3）。
     private var targetAngle: Double {
         #if DEBUG
         if exercise == nil {

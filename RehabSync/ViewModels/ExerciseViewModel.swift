@@ -95,10 +95,17 @@ class ExerciseViewModel {
                         rep_stage4: dto.rep_stage4,
                         act_stage4: dto.act_stage4,
                         // exercise.json 沒有 target_angle 欄位，依 id 現算。
-                        // 🔴 規則必須與 migration v12 一致（22 → 50、其餘 → 45）：
-                        // 這裡走的是「全新安裝」路徑，v12 走的是「既有安裝」路徑，
+                        // 🔴 規則必須與 migration v12 ＋ v15 疊加後的結果一致
+                        // （9 → 20、22 → 30、其餘 → 45；settings-plan.md 附錄 C）：
+                        // 這裡走的是「全新安裝」路徑，v12／v15 走的是「既有安裝」路徑，
                         // 兩條路徑填出不同的值就會變成同一個 app 兩種資料。
-                        target_angle: dto.id == 22 ? 50 : 45
+                        target_angle: { () -> Double in
+                            switch dto.id {
+                            case 9:  return 20
+                            case 22: return 30
+                            default: return 45
+                            }
+                        }()
                     )
                     // 🔴 用 upsert，不要用 `insert(onConflict: .replace)`。
                     // INSERT OR REPLACE 遇到主鍵衝突是「先刪除既有列、再插入」——
