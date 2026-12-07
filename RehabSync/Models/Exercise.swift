@@ -67,8 +67,9 @@ extension Exercise {
     /// （`treatment_result.target_angle` 是快照，不是權威）。
     /// 走到保底值代表 `exercise` 查不到，屬於資料異常。
     ///
-    /// 🔴 **45 對動作 22 是錯的**（正確值 50）。走到 fallback 時動作 22 的門檻會
-    /// 變成 45 = 遊戲比應有標準寬鬆 5 度，而且畫面上看不出異常
+    /// 🔴 **45 只對動作 2 是對的**（settings-plan.md 附錄 C）：
+    /// 動作 9 的預設值是 20、動作 22 是 30。走到 fallback 時這兩個動作的門檻會
+    /// 變成 45 = 遊戲比應有標準嚴格 25／15 度，而且畫面上看不出異常
     /// （快照也會存 45，卡片跟著顯示 45）。唯一的痕跡是 `Working*` 印的 log。
     static let fallbackTargetAngle: Double = 45
 }

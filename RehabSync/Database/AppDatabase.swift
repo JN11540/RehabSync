@@ -279,6 +279,23 @@ func createAppDatabase() throws -> DatabaseQueue {
         }
     }
 
+    // 調整可編輯動作的目標角度預設值（settings-plan.md 附錄 C）：
+    //   2  膝關節終端伸展  45 → 45（不變，不需要 UPDATE）
+    //   9  部分蹲          45 → 20
+    //   22 前跨步弓步蹲    50 → 30
+    //
+    // 🔴 只改「仍是舊預設值」的列（`AND target_angle = 舊值`）——
+    // 設定頁的「目標角度編輯」已經開放治療師修改這一欄，
+    // 無條件 UPDATE 會把治療師調過的門檻靜默蓋掉。
+    // 代價：治療師若「剛好」把值調成跟舊預設一樣（例如動作 9 手動設成 45），
+    // 也會被當成沒改過而換成新值 —— 欄位沒有「是否被編輯過」的紀錄，分不出來。
+    //
+    // ⚠️ 已打完的場次不受影響：結果頁讀的是 `treatment_result.target_angle` 快照（v13）。
+    migrator.registerMigration("v15") { db in
+        try db.execute(sql: "UPDATE exercise SET target_angle = 20 WHERE id = 9 AND target_angle = 45")
+        try db.execute(sql: "UPDATE exercise SET target_angle = 30 WHERE id = 22 AND target_angle = 50")
+    }
+
     try migrator.migrate(dbQueue)
     return dbQueue
 }
