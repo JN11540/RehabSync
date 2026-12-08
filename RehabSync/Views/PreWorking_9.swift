@@ -3,21 +3,17 @@ import UIKit
 import CoreBluetooth
 import AVFoundation
 
-/// 訓練前的準備流程，依序為：確認裝備 → 準備椅子 → 放置平板 → 成果數據頁 → 校正 → 動作測試。
+/// 訓練前的準備流程，依序為：校正 → 動作測試。
+///
+/// ⚠️ 原本前面還有「確認裝備齊全 → 準備椅子 → 放置平板 → 動作逐步指南（3 頁）」，
+/// 已移除（preworking9-knee-plan.md §10）——那些說明改放在「步驟解說」頁（`StepGuide_9.swift`），
+/// 從總覽頁點訓練菜單進來直接就是校正。
 private enum PreWorkingStep: Equatable {
-    case equipment
-    case chair
-    case tablet
-    case numbers
     case calibration
     case motionTest
 
     var title: String {
         switch self {
-        case .equipment: "確認裝備齊全"
-        case .chair: "準備椅子"
-        case .tablet: "放置平板"
-        case .numbers: ""
         case .calibration: "校正"
         case .motionTest: "動作測試"
         }
@@ -25,10 +21,6 @@ private enum PreWorkingStep: Equatable {
 
     var subtitle: String {
         switch self {
-        case .equipment: "請確認是否都已準備就緒"
-        case .chair: "請先找一張高度剛好到您膝蓋的椅子"
-        case .tablet: "請將平板放置於桌面上"
-        case .numbers: ""
         case .calibration: "請先擺出圖片中的姿勢，點擊『校正』後保持不動，等待系統完成校正。"
         case .motionTest: "請依照引導動作進行操作，測試確認無誤後，即可點擊「遊戲」按鈕。"
         }
@@ -36,23 +28,8 @@ private enum PreWorkingStep: Equatable {
 
     var next: PreWorkingStep? {
         switch self {
-        case .equipment: .chair
-        case .chair: .tablet
-        case .tablet: .numbers
-        case .numbers: .calibration
         case .calibration: .motionTest
         case .motionTest: nil
-        }
-    }
-
-    var previous: PreWorkingStep? {
-        switch self {
-        case .equipment: nil
-        case .chair: .equipment
-        case .tablet: .chair
-        case .numbers: .tablet
-        case .calibration: .numbers
-        case .motionTest: .calibration
         }
     }
 }
@@ -64,7 +41,8 @@ struct PreWorking_9: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(BluetoothViewModel.self) private var btVM
-    @State private var step: PreWorkingStep = .equipment
+    /// 🔴 起始步驟是**校正**（§10）。校正頁沒有「上一步」，離開只能按左上角叉叉。
+    @State private var step: PreWorkingStep = .calibration
     @State private var navigateToWorking9 = false
 
     fileprivate static let darkPurple = Color(red: 0.30, green: 0.16, blue: 0.65)
@@ -73,43 +51,25 @@ struct PreWorking_9: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Group {
-                if step == .numbers {
-                    PreWorking9ImpactPage(
-                        onExitToPreviousStep: {
-                            if let previous = step.previous { step = previous }
-                        },
-                        onAdvanceToNextStep: {
-                            if let next = step.next { step = next }
-                        }
-                    )
-                } else {
-                    HStack(spacing: 24) {
-                        PreWorking9EquipmentPanel(step: step)
-                            .frame(maxWidth: .infinity)
+                HStack(spacing: 24) {
+                    PreWorking9EquipmentPanel(step: step)
+                        .frame(maxWidth: .infinity)
 
-                        if step == .calibration {
-                            PreWorking9CalibrationAboutPanel(
-                                title: step.title,
-                                subtitle: step.subtitle,
-                                onCalibrated: { if let next = step.next { step = next } }
-                            )
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        } else if step == .motionTest {
-                            PreWorking9MotionTestAboutPanel(
-                                title: step.title,
-                                subtitle: step.subtitle,
-                                onPlayGame: { navigateToWorking9 = true }
-                            )
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        } else {
-                            PreWorking9AboutPanel(
-                                title: step.title,
-                                subtitle: step.subtitle,
-                                onPrevious: step.previous.map { previous in { step = previous } } ?? { dismiss() },
-                                onNext: { if let next = step.next { step = next } }
-                            )
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
+                    switch step {
+                    case .calibration:
+                        PreWorking9CalibrationAboutPanel(
+                            title: step.title,
+                            subtitle: step.subtitle,
+                            onCalibrated: { if let next = step.next { step = next } }
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    case .motionTest:
+                        PreWorking9MotionTestAboutPanel(
+                            title: step.title,
+                            subtitle: step.subtitle,
+                            onPlayGame: { navigateToWorking9 = true }
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
@@ -172,7 +132,10 @@ struct PreWorking_9: View {
     }
 }
 
-// MARK: - Equipment Check Panel
+// MARK: - Left Image Panel
+//
+// ⚠️ 名稱沿用 `EquipmentPanel` 是歷史因素：「確認裝備齊全」那一步已移除（§10），
+// 這個面板現在只負責校正（示範圖）與動作測試（循環影片）的左半邊。
 
 private struct PreWorking9EquipmentPanel: View {
     let step: PreWorkingStep
@@ -196,38 +159,6 @@ private struct PreWorking9EquipmentPanel: View {
                 )
 
             switch step {
-            case .equipment:
-                VStack(spacing: 40) {
-                    PreWorking9EquipmentItem(label: "裝置連線了嗎？") {
-                        BluetoothIcon()
-                            .stroke(PreWorking_9.midPurple, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
-                            .frame(width: 60, height: 88)
-                    }
-                    PreWorking9EquipmentItem(label: "護膝穿戴了嗎？") {
-                        Image("WearPadAndGearsIcon")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 180, height: 180)
-                    }
-                }
-                .padding(40)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .chair:
-                Image("ChairIcon")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 500, maxHeight: 500)
-                    .padding(40)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .tablet:
-                Image("TabletDeskIcon")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 500, maxHeight: 500)
-                    .padding(40)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .numbers:
-                EmptyView()
             case .motionTest:
                 PreWorkingLoopingVideo(resourceName: side == 1 ? "9_right_video" : "9_left_video")
                     .frame(maxWidth: 500, maxHeight: 500)
@@ -308,94 +239,6 @@ private final class PreWorkingLoopingVideoUIView: UIView {
         playerLayer.player = player
         queuePlayer = player
         player.play()
-    }
-}
-
-private struct PreWorking9EquipmentItem<Icon: View>: View {
-    let label: String
-    @ViewBuilder var icon: () -> Icon
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Circle()
-                .fill(Color.white)
-                .frame(width: 200, height: 200)
-                .overlay { icon() }
-                .clipShape(Circle())
-                .overlay(Circle().stroke(Color(red: 0.75, green: 0.68, blue: 0.95), lineWidth: 3))
-                .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
-            Text(label)
-                .font(.system(size: 25, weight: .bold))
-                .foregroundStyle(PreWorking_9.darkPurple)
-        }
-    }
-}
-
-extension PreWorking9EquipmentItem where Icon == EmptyView {
-    init(label: String) {
-        self.label = label
-        self.icon = { EmptyView() }
-    }
-}
-
-/// 藍牙標誌（SF Symbols 沒有官方藍牙圖示，改用路徑手繪經典的藍牙符文外形）。
-private struct BluetoothIcon: Shape {
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width
-        let h = rect.height
-        var path = Path()
-        path.move(to: CGPoint(x: w * 0.5, y: 0))
-        path.addLine(to: CGPoint(x: w * 0.78, y: h * 0.26))
-        path.addLine(to: CGPoint(x: w * 0.5, y: h * 0.5))
-        path.addLine(to: CGPoint(x: w * 0.78, y: h * 0.74))
-        path.addLine(to: CGPoint(x: w * 0.5, y: h))
-        path.addLine(to: CGPoint(x: w * 0.5, y: h * 0.62))
-        path.addLine(to: CGPoint(x: w * 0.22, y: h * 0.76))
-        path.addLine(to: CGPoint(x: w * 0.5, y: h * 0.5))
-        path.addLine(to: CGPoint(x: w * 0.22, y: h * 0.24))
-        path.addLine(to: CGPoint(x: w * 0.5, y: h * 0.38))
-        path.closeSubpath()
-        return path
-    }
-}
-
-// MARK: - About Us Panel
-
-private struct PreWorking9AboutPanel: View {
-    let title: String
-    let subtitle: String
-    var onPrevious: (() -> Void)? = nil
-    var onNext: () -> Void = {}
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            Spacer()
-
-            Text(title)
-                .font(.system(size: 40, weight: .heavy))
-                .foregroundStyle(PreWorking_9.darkPurple)
-
-            Text(subtitle)
-                .font(.system(size: 25))
-                .foregroundStyle(Color.black.opacity(0.75))
-                .lineSpacing(8)
-                .padding(.leading, 16)
-                .background(alignment: .leading) {
-                    Rectangle()
-                        .fill(PreWorking_9.midPurple)
-                        .frame(width: 4)
-                }
-
-            HStack(spacing: 16) {
-                if let onPrevious {
-                    PreWorkingStepCapsuleButton(text: "上一步", icon: "arrow.left", iconLeading: true, action: onPrevious)
-                }
-                PreWorkingStepCapsuleButton(text: "下一步", icon: "arrow.right", iconLeading: false, action: onNext)
-            }
-
-            Spacer()
-        }
-        .padding(40)
     }
 }
 
@@ -899,220 +742,6 @@ private struct PreWorking9MotionTestAboutPanel: View {
             prepTimer?.invalidate()
             prepTimer = nil
         }
-    }
-}
-
-// MARK: - Impact / Numbers Page
-
-/// 「動作逐步指南」內部的分頁，之後每新增一頁指南就在這裡加一個 case。
-private enum PreWorkingGuideStep {
-    case prepare
-    case main
-    case holdAndLower
-
-    var title: String {
-        switch self {
-        case .prepare: "動作逐步指南\n1. 準備姿勢"
-        case .main: "動作逐步指南\n2. 下蹲"
-        case .holdAndLower: "動作逐步指南\n3. 起身並收緊臀肌"
-        }
-    }
-
-    var bodyText: String {
-        switch self {
-        case .prepare:
-            "雙腳站立，略寬於髖部，腳尖指向正前方，並略微向外側偏開。面前放置一張椅子，雙手扶椅背以保持穩定與平衡。"
-        case .main:
-            "雙手扶椅背後，臀部向後移動，同時緩慢下蹲。下蹲過程中，注意膝蓋保持筆直，避免內扣或外展過度。若需要，可利用手臂支撐身體以維持穩定，尤其在動作幅度較大時，牆壁能提供額外的輔助與平衡。"
-        case .holdAndLower:
-            "從下蹲位置緩慢起身，回到站立姿勢，並在最高點收緊臀部肌肉。重複此動作，完成所需的組數與次數。"
-        }
-    }
-
-    var hasPoseImages: Bool {
-        switch self {
-        case .prepare: true
-        case .main: true
-        case .holdAndLower: true
-        }
-    }
-
-    /// 對應匯入的示範圖 asset 名稱中間那段角度字樣（Exercise9SideView{stage}Left 之類）。
-    /// 目前只有 Ready 這個階段有對應的正面示範圖，45／90 只有側面圖。
-    var poseImageStage: String {
-        switch self {
-        case .prepare: "Ready"
-        case .main: "45"
-        case .holdAndLower: "90"
-        }
-    }
-
-    /// 正面示範圖是否存在（見 poseImageStage 註解，目前只有 Ready 有）。
-    var hasFrontViewImage: Bool {
-        self == .prepare
-    }
-
-    var next: PreWorkingGuideStep? {
-        switch self {
-        case .prepare: .main
-        case .main: .holdAndLower
-        case .holdAndLower: nil
-        }
-    }
-
-    var previous: PreWorkingGuideStep? {
-        switch self {
-        case .prepare: nil
-        case .main: .prepare
-        case .holdAndLower: .main
-        }
-    }
-}
-
-extension PreWorkingGuideStep: Equatable {}
-
-private struct PreWorking9ImpactPage: View {
-    private enum PoseAngle {
-        case side
-        case front
-    }
-
-    @State private var side: Int = 0
-    @State private var selectedAngle: PoseAngle = .side
-    @State private var guideStep: PreWorkingGuideStep = .prepare
-    /// 從第一頁「準備姿勢」再按上一步時，回到外層的「放置平板」頁。
-    var onExitToPreviousStep: () -> Void = {}
-    /// 從最後一頁「保持並回正」再按下一步時，前進到外層的「校正」頁。
-    var onAdvanceToNextStep: () -> Void = {}
-
-    /// side = 0（左，含資料庫查無資料時的預設值）或 1（右），對應到匯入的示範圖 asset 名稱。
-    private var sideViewImageName: String {
-        let stage = guideStep.poseImageStage
-        return side == 1 ? "Exercise9SideView\(stage)Right" : "Exercise9SideView\(stage)Left"
-    }
-
-    /// 只有 `guideStep.hasFrontViewImage == true`（目前只有 Ready 階段）才有對應的正面示範圖。
-    private var frontViewImageName: String? {
-        guard guideStep.hasFrontViewImage else { return nil }
-        let stage = guideStep.poseImageStage
-        return side == 1 ? "Exercise9FrontView\(stage)Right" : "Exercise9FrontView\(stage)Left"
-    }
-
-    private var sideLabelText: String {
-        "\(side == 1 ? "右" : "左")腳版本"
-    }
-
-    private var mainImageName: String? {
-        switch selectedAngle {
-        case .side: sideViewImageName
-        case .front: frontViewImageName
-        }
-    }
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 40) {
-            VStack(alignment: .leading, spacing: 20) {
-                Text(guideStep.title)
-                    .font(.system(size: 40, weight: .heavy))
-                    .foregroundStyle(PreWorking_9.darkPurple)
-                    .lineSpacing(6)
-
-                Text(guideStep.bodyText)
-                    .font(.system(size: 20))
-                    .foregroundStyle(Color.black.opacity(0.6))
-                    .lineSpacing(6)
-                    .frame(maxWidth: 320, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(minHeight: 180, alignment: .topLeading)
-
-                HStack(spacing: 16) {
-                    PreWorkingStepCapsuleButton(text: "上一步", icon: "arrow.left", iconLeading: true) {
-                        if let previous = guideStep.previous {
-                            guideStep = previous
-                            selectedAngle = .side
-                        } else {
-                            onExitToPreviousStep()
-                        }
-                    }
-
-                    PreWorkingStepCapsuleButton(text: "下一步", icon: "arrow.right", iconLeading: false) {
-                        if let next = guideStep.next {
-                            guideStep = next
-                            selectedAngle = .side
-                        } else {
-                            onAdvanceToNextStep()
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: 380, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 16) {
-                if guideStep.hasPoseImages {
-                    Text(sideLabelText)
-                        .font(.system(size: 20))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(PreWorking_9.midPurple)
-                }
-
-                PreWorking9PoseImageCard(imageName: guideStep.hasPoseImages ? mainImageName : nil)
-                    .frame(width: 500, height: 500)
-
-                HStack(spacing: 16) {
-                    PreWorking9PoseImageCard(
-                        imageName: guideStep.hasPoseImages ? sideViewImageName : nil,
-                        isSelected: selectedAngle == .side
-                    )
-                    .frame(width: 100, height: 100)
-                    .onTapGesture { if guideStep.hasPoseImages { selectedAngle = .side } }
-
-                    // 沒有正面示範圖的階段（目前 45／90 度）就不顯示這個縮圖按鈕。
-                    if guideStep.hasPoseImages && guideStep.hasFrontViewImage {
-                        PreWorking9PoseImageCard(
-                            imageName: frontViewImageName,
-                            isSelected: selectedAngle == .front
-                        )
-                        .frame(width: 100, height: 100)
-                        .onTapGesture { selectedAngle = .front }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .padding(48)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear {
-            side = DeviceViewModel().fetchAnySide() ?? 0
-        }
-        .onChange(of: guideStep) { _, _ in
-            selectedAngle = .side
-        }
-    }
-}
-
-private struct PreWorking9PoseImageCard: View {
-    let imageName: String?
-    var isSelected: Bool = true
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 20)
-                .fill(Color.white)
-            if let imageName {
-                Image(imageName)
-                    .resizable()
-                    .scaledToFit()
-                    .padding(8)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20)
-                .stroke(PreWorking_9.midPurple, lineWidth: isSelected ? 3 : 0)
-        )
-        .shadow(color: .black.opacity(0.08), radius: 8, y: 4)
     }
 }
 

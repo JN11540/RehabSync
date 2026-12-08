@@ -3,20 +3,18 @@ import UIKit
 import CoreBluetooth
 import AVFoundation
 
-/// 訓練前的準備流程，依序為：確認裝備 → 放置平板 → 動作逐步指南 → 校正 → 動作測試。
-/// 弓步（exercise_id 22）不像登階（12）需要額外的踏板/凳子器材，所以沒有對應 `PreWorking_12` 的 `.stool` 步驟。
+/// 訓練前的準備流程，依序為：校正 → 動作測試。
+///
+/// ⚠️ 原本前面還有「確認裝備齊全 → 放置平板 → 動作逐步指南（3 頁）」，
+/// 已移除（preworking22-knee-plan.md §10）——那些說明改放在「步驟解說」頁（`StepGuide_22.swift`），
+/// 從總覽頁點訓練菜單進來直接就是校正。
+/// （動作 22 本來就沒有準備椅子／凳子那一步，弓步不需要器材。）
 private enum PreWorking22Step: Equatable {
-    case equipment
-    case tablet
-    case guide
     case calibration
     case motionTest
 
     var title: String {
         switch self {
-        case .equipment: "確認裝備齊全"
-        case .tablet: "放置平板"
-        case .guide: ""
         case .calibration: "校正"
         case .motionTest: "動作測試"
         }
@@ -24,9 +22,6 @@ private enum PreWorking22Step: Equatable {
 
     var subtitle: String {
         switch self {
-        case .equipment: "請確認是否都已準備就緒"
-        case .tablet: "請將平板放置於桌面上"
-        case .guide: ""
         case .calibration: "請先擺出圖片中的姿勢，點擊『校正』後保持不動，等待系統完成校正。"
         case .motionTest: "請依照引導動作進行操作，測試確認無誤後，即可點擊「遊戲」按鈕。"
         }
@@ -34,21 +29,8 @@ private enum PreWorking22Step: Equatable {
 
     var next: PreWorking22Step? {
         switch self {
-        case .equipment: .tablet
-        case .tablet: .guide
-        case .guide: .calibration
         case .calibration: .motionTest
         case .motionTest: nil
-        }
-    }
-
-    var previous: PreWorking22Step? {
-        switch self {
-        case .equipment: nil
-        case .tablet: .equipment
-        case .guide: .tablet
-        case .calibration: .guide
-        case .motionTest: .calibration
         }
     }
 }
@@ -60,7 +42,8 @@ struct PreWorking_22: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(BluetoothViewModel.self) private var btVM
-    @State private var step: PreWorking22Step = .equipment
+    /// 🔴 起始步驟是**校正**（§10）。校正頁沒有「上一步」，離開只能按左上角叉叉。
+    @State private var step: PreWorking22Step = .calibration
     @State private var navigateToWorking22 = false
 
     fileprivate static let darkPurple = Color(red: 0.30, green: 0.16, blue: 0.65)
@@ -69,43 +52,25 @@ struct PreWorking_22: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Group {
-                if step == .guide {
-                    PreWorking22GuidePage(
-                        onExitToPreviousStep: {
-                            if let previous = step.previous { step = previous }
-                        },
-                        onAdvanceToNextStep: {
-                            if let next = step.next { step = next }
-                        }
-                    )
-                } else {
-                    HStack(spacing: 24) {
-                        PreWorking22EquipmentPanel(step: step)
-                            .frame(maxWidth: .infinity)
+                HStack(spacing: 24) {
+                    PreWorking22EquipmentPanel(step: step)
+                        .frame(maxWidth: .infinity)
 
-                        if step == .calibration {
-                            PreWorking22CalibrationAboutPanel(
-                                title: step.title,
-                                subtitle: step.subtitle,
-                                onCalibrated: { if let next = step.next { step = next } }
-                            )
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        } else if step == .motionTest {
-                            PreWorking22MotionTestAboutPanel(
-                                title: step.title,
-                                subtitle: step.subtitle,
-                                onPlayGame: { navigateToWorking22 = true }
-                            )
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        } else {
-                            PreWorking22AboutPanel(
-                                title: step.title,
-                                subtitle: step.subtitle,
-                                onPrevious: step.previous.map { previous in { step = previous } } ?? { dismiss() },
-                                onNext: { if let next = step.next { step = next } }
-                            )
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
+                    switch step {
+                    case .calibration:
+                        PreWorking22CalibrationAboutPanel(
+                            title: step.title,
+                            subtitle: step.subtitle,
+                            onCalibrated: { if let next = step.next { step = next } }
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    case .motionTest:
+                        PreWorking22MotionTestAboutPanel(
+                            title: step.title,
+                            subtitle: step.subtitle,
+                            onPlayGame: { navigateToWorking22 = true }
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
@@ -163,7 +128,10 @@ struct PreWorking_22: View {
     }
 }
 
-// MARK: - Equipment Check Panel
+// MARK: - Left Image Panel
+//
+// ⚠️ 名稱沿用 `EquipmentPanel` 是歷史因素：「確認裝備齊全」那一步已移除（§10），
+// 這個面板現在只負責校正（示範圖）與動作測試（循環影片）的左半邊。
 
 private struct PreWorking22EquipmentPanel: View {
     let step: PreWorking22Step
@@ -187,31 +155,6 @@ private struct PreWorking22EquipmentPanel: View {
                 )
 
             switch step {
-            case .equipment:
-                VStack(spacing: 40) {
-                    PreWorking22EquipmentItem(label: "裝置連線了嗎？") {
-                        BluetoothIcon22()
-                            .stroke(PreWorking_22.midPurple, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
-                            .frame(width: 60, height: 88)
-                    }
-                    PreWorking22EquipmentItem(label: "護膝穿戴了嗎？") {
-                        Image("WearPadAndGearsIcon")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 180, height: 180)
-                    }
-                }
-                .padding(40)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .tablet:
-                Image("TabletDeskIcon")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 500, maxHeight: 500)
-                    .padding(40)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .guide:
-                EmptyView()
             case .motionTest:
                 PreWorking22LoopingVideo(resourceName: side == 1 ? "22_right_video" : "22_left_video")
                     .frame(maxWidth: 500, maxHeight: 500)
@@ -292,94 +235,6 @@ private final class PreWorking22LoopingVideoUIView: UIView {
         playerLayer.player = player
         queuePlayer = player
         player.play()
-    }
-}
-
-private struct PreWorking22EquipmentItem<Icon: View>: View {
-    let label: String
-    @ViewBuilder var icon: () -> Icon
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Circle()
-                .fill(Color.white)
-                .frame(width: 200, height: 200)
-                .overlay { icon() }
-                .clipShape(Circle())
-                .overlay(Circle().stroke(Color(red: 0.75, green: 0.68, blue: 0.95), lineWidth: 3))
-                .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
-            Text(label)
-                .font(.system(size: 25, weight: .bold))
-                .foregroundStyle(PreWorking_22.darkPurple)
-        }
-    }
-}
-
-extension PreWorking22EquipmentItem where Icon == EmptyView {
-    init(label: String) {
-        self.label = label
-        self.icon = { EmptyView() }
-    }
-}
-
-/// 藍牙標誌（SF Symbols 沒有官方藍牙圖示，改用路徑手繪經典的藍牙符文外形）。
-private struct BluetoothIcon22: Shape {
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width
-        let h = rect.height
-        var path = Path()
-        path.move(to: CGPoint(x: w * 0.5, y: 0))
-        path.addLine(to: CGPoint(x: w * 0.78, y: h * 0.26))
-        path.addLine(to: CGPoint(x: w * 0.5, y: h * 0.5))
-        path.addLine(to: CGPoint(x: w * 0.78, y: h * 0.74))
-        path.addLine(to: CGPoint(x: w * 0.5, y: h))
-        path.addLine(to: CGPoint(x: w * 0.5, y: h * 0.62))
-        path.addLine(to: CGPoint(x: w * 0.22, y: h * 0.76))
-        path.addLine(to: CGPoint(x: w * 0.5, y: h * 0.5))
-        path.addLine(to: CGPoint(x: w * 0.22, y: h * 0.24))
-        path.addLine(to: CGPoint(x: w * 0.5, y: h * 0.38))
-        path.closeSubpath()
-        return path
-    }
-}
-
-// MARK: - About Panel
-
-private struct PreWorking22AboutPanel: View {
-    let title: String
-    let subtitle: String
-    var onPrevious: (() -> Void)? = nil
-    var onNext: () -> Void = {}
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            Spacer()
-
-            Text(title)
-                .font(.system(size: 40, weight: .heavy))
-                .foregroundStyle(PreWorking_22.darkPurple)
-
-            Text(subtitle)
-                .font(.system(size: 25))
-                .foregroundStyle(Color.black.opacity(0.75))
-                .lineSpacing(8)
-                .padding(.leading, 16)
-                .background(alignment: .leading) {
-                    Rectangle()
-                        .fill(PreWorking_22.midPurple)
-                        .frame(width: 4)
-                }
-
-            HStack(spacing: 16) {
-                if let onPrevious {
-                    PreWorking22StepCapsuleButton(text: "上一步", icon: "arrow.left", iconLeading: true, action: onPrevious)
-                }
-                PreWorking22StepCapsuleButton(text: "下一步", icon: "arrow.right", iconLeading: false, action: onNext)
-            }
-
-            Spacer()
-        }
-        .padding(40)
     }
 }
 
@@ -860,160 +715,6 @@ private struct PreWorking22MotionTestAboutPanel: View {
             prepTimer?.invalidate()
             prepTimer = nil
         }
-    }
-}
-
-// MARK: - Guide Page
-
-/// 「動作逐步指南」內部的分頁，之後每新增一頁指南就在這裡加一個 case。
-private enum PreWorking22GuideStep {
-    case ready
-    case landing
-    case ing
-
-    var title: String {
-        switch self {
-        case .ready: "動作逐步指南\n1. 起始姿勢"
-        case .landing: "動作逐步指南\n2. 向前跨步"
-        case .ing: "動作逐步指南\n3. 推起回到起始位置"
-        }
-    }
-
-    var bodyText: String {
-        switch self {
-        case .ready:
-            "雙腳與肩同寬站立，保持挺胸抬頭的良好姿勢，並在整個動作過程中維持這個姿勢。"
-        case .landing:
-            "向前跨出一大步。從側面觀察，膝蓋與腳踝應呈一直線對齊，膝蓋不會過於前傾或後退。從正面觀察，腳踝與膝蓋也應呈一直線，膝蓋不會向內偏移。雙手可放在髖部，確認雙側髖部都朝向正前方，沒有偏向一側。"
-        case .ing:
-            "維持良好姿勢，利用前腳（跨出的那隻腿）發力，將身體推回起始站立姿勢。接著換左腿重複相同動作。"
-        }
-    }
-
-    /// 對應匯入的示範圖 asset 名稱中間那段字樣（Exercise22SideView{stage}Left 之類）。
-    /// 「起始姿勢」對應 Ready、「向前跨步」對應 Ing、「推起回到起始位置」對應 90。
-    var poseImageStage: String {
-        switch self {
-        case .ready: "Ready"
-        case .landing: "Ing"
-        case .ing: "90"
-        }
-    }
-
-    var next: PreWorking22GuideStep? {
-        switch self {
-        case .ready: .landing
-        case .landing: .ing
-        case .ing: nil
-        }
-    }
-
-    var previous: PreWorking22GuideStep? {
-        switch self {
-        case .ready: nil
-        case .landing: .ready
-        case .ing: .landing
-        }
-    }
-}
-
-extension PreWorking22GuideStep: Equatable {}
-
-private struct PreWorking22GuidePage: View {
-    @State private var side: Int = 0
-    @State private var guideStep: PreWorking22GuideStep = .ready
-    /// 從第一頁「起始姿勢」再按上一步時，回到外層的「放置平板」頁。
-    var onExitToPreviousStep: () -> Void = {}
-    /// 從最後一頁「推起回到起始位置」再按下一步時，前進到外層的「校正」頁。
-    var onAdvanceToNextStep: () -> Void = {}
-
-    /// side = 0（左，含資料庫查無資料時的預設值）或 1（右），對應到匯入的示範圖 asset 名稱。
-    private var sideViewImageName: String {
-        let stage = guideStep.poseImageStage
-        return side == 1 ? "Exercise22SideView\(stage)Right" : "Exercise22SideView\(stage)Left"
-    }
-
-    private var sideLabelText: String {
-        "\(side == 1 ? "右" : "左")腳版本"
-    }
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 40) {
-            VStack(alignment: .leading, spacing: 20) {
-                Text(guideStep.title)
-                    .font(.system(size: 40, weight: .heavy))
-                    .foregroundStyle(PreWorking_22.darkPurple)
-                    .lineSpacing(6)
-
-                Text(guideStep.bodyText)
-                    .font(.system(size: 20))
-                    .foregroundStyle(Color.black.opacity(0.6))
-                    .lineSpacing(6)
-                    .frame(maxWidth: 320, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(minHeight: 180, alignment: .topLeading)
-
-                HStack(spacing: 16) {
-                    PreWorking22StepCapsuleButton(text: "上一步", icon: "arrow.left", iconLeading: true) {
-                        if let previous = guideStep.previous {
-                            guideStep = previous
-                        } else {
-                            onExitToPreviousStep()
-                        }
-                    }
-
-                    PreWorking22StepCapsuleButton(text: "下一步", icon: "arrow.right", iconLeading: false) {
-                        if let next = guideStep.next {
-                            guideStep = next
-                        } else {
-                            onAdvanceToNextStep()
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: 380, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 16) {
-                Text(sideLabelText)
-                    .font(.system(size: 20))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(PreWorking_22.midPurple)
-
-                PreWorking22PoseImageCard(imageName: sideViewImageName)
-                    .frame(width: 500, height: 500)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .padding(48)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear {
-            side = DeviceViewModel().fetchAnySide() ?? 0
-        }
-    }
-}
-
-private struct PreWorking22PoseImageCard: View {
-    let imageName: String?
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 20)
-                .fill(Color.white)
-            if let imageName {
-                Image(imageName)
-                    .resizable()
-                    .scaledToFit()
-                    .padding(8)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20)
-                .stroke(PreWorking_22.midPurple, lineWidth: 3)
-        )
-        .shadow(color: .black.opacity(0.08), radius: 8, y: 4)
     }
 }
 
