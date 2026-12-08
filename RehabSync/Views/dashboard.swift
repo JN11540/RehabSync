@@ -233,6 +233,14 @@ struct Dashboard: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .padding(28)
                         .background(Color.white)
+                } else if selectedNav == .stepGuide {
+                    // 「步驟解說」：內容在 `DashboardStepGuide.swift`。
+                    // ⚠️ 不要落到下面的 `else`——那裡會顯示 `DashboardPlaceholderCard`。
+                    // ⚠️ frame／padding(28)／background 與上面「統計」那一支一致，標題位置才會對齊。
+                    DashboardStepGuideContent()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .padding(28)
+                        .background(Color.white)
                 } else {
                     DashboardPlaceholderCard(title: selectedNav.title)
                         .padding(28)
@@ -290,12 +298,13 @@ struct Dashboard: View {
 // MARK: - Sidebar Nav
 
 private enum DashboardNavItem: CaseIterable {
-    case overview, statistics, training, test, test1, settings
+    case overview, statistics, stepGuide, training, test, test1, settings
 
     var title: String {
         switch self {
         case .overview: "總覽"
         case .statistics: "統計"
+        case .stepGuide: "步驟解說"
         case .training: "訓練"
         case .test: "測試"
         case .test1: "測試1"
@@ -307,6 +316,7 @@ private enum DashboardNavItem: CaseIterable {
         switch self {
         case .overview: "square.grid.2x2.fill"
         case .statistics: "chart.bar.fill"
+        case .stepGuide: "list.number"
         case .training: "arrow.left.arrow.right"
         case .test: "wrench.and.screwdriver"
         case .test1: "wrench.and.screwdriver.fill"
@@ -336,6 +346,7 @@ private struct DashboardSidebar: View {
             DashboardSidebarSectionLabel(text: "一般")
             DashboardSidebarItem(item: .overview, selectedNav: $selectedNav)
             DashboardSidebarItem(item: .statistics, selectedNav: $selectedNav)
+            DashboardSidebarItem(item: .stepGuide, selectedNav: $selectedNav)
             // 藍牙除錯／動作測試頁（`TestPage`）入口——**刻意隱藏**，只在需要除錯時打開。
             // ⚠️ 只有這一列被註解掉，底層（`DashboardNavItem.test`、`onNavigateToTest`
             // 的傳遞鏈、`Home` 的 `selectedTab = .test`、`TestPage` 本身）從頭到尾都還在，
@@ -777,6 +788,8 @@ private struct DashboardOverviewContent: View {
         }
     }
 }
+
+// 「步驟解說」頁的內容在 `DashboardStepGuide.swift`（`DashboardStepGuideContent`）。
 
 // MARK: - Device Overview Card
 
