@@ -114,7 +114,7 @@ struct Working2: View {
     ///
     /// 🔴 **總時長在這裡定住，不能留到「完成」按鈕。**
     /// `finalElapsedSeconds` 原本在 `onComplete` 才計算，而「完成」的位置是
-    /// 遊戲結束 → 填 VAS／症狀 → 確定 → 儲存訓練結果 → 10 秒倒數 → 完成——
+    /// 遊戲結束 → 填 VAS／症狀 → 確定 → 自動 10 秒儲存倒數 → 自動進結果頁（§25）——
     /// 治療師填問卷花多久就有多久被算進「訓練總時長」，而且不可預測
     /// （被叫走三分鐘就多三分鐘）。遊戲結束的這一刻才是總時長該停的地方。
     ///
@@ -1230,17 +1230,6 @@ private struct CompletionPopup: View {
         }
     }
 
-    private var isExportButtonEnabled: Bool {
-        switch phase {
-        case .ready, .done: return true
-        case .counting, .waiting: return false
-        }
-    }
-
-    private var isCompleteButtonEnabled: Bool {
-        phase == .done
-    }
-
     /// 送出階段 A：回呼給 `Working2` 寫回，然後切到階段 B。單向，切過去就回不來。
     private func submitForm() {
         guard let selectedVas, canSubmitForm else { return }
@@ -1251,7 +1240,13 @@ private struct CompletionPopup: View {
         stage = .export
     }
 
-    /// 點擊「儲存訓練結果」：畫面倒數 10 秒（儲存訓練結果(10) → … → 儲存訓練結果(0)）。前 5 秒（10→…→5）純粹是寫入緩衝，
+    /// 🔴 **自動觸發**（working2 §25）：階段 B 的 `exportStage` 一出現就呼叫，不再需要使用者點擊。
+    /// 刻意**不在 `submitForm()` 裡直接呼叫**：下面的 Timer 閉包捕捉的是呼叫當下的 `self`（值複本），
+    /// 第 5 秒的 `runExport()` 序列化的就是那份複本的 `treatmentResult`。`submitForm()` 當下
+    /// VAS／症狀還沒經由 `Working2` 流回來，會匯出沒有 VAS、沒有症狀的檔案（§23.7 同型）。
+    /// 等 `exportStage` 出現時，popup 已經用新的複本重新渲染過，捕捉到的才是填好的那份。
+    ///
+    /// 畫面倒數 10 秒（儲存訓練結果(10) → … → 儲存訓練結果(0)）。前 5 秒（10→…→5）純粹是寫入緩衝，
     /// 讓遊戲結束當下還在飛行中的非同步資料庫寫入有時間落地；倒數到剛好顯示「儲存訓練結果(5)」那一次遞減，
     /// 才在背景真正開始查詢資料庫、組裝檔案、寫進使用者在「匯出」設定頁指定好的資料夾——這是全流程唯一
     /// 呼叫 runExport() 的地方，不會因為倒數到 0 又重複觸發一次。後 5 秒（5→0）只是給使用者看的可視倒數：
@@ -1295,6 +1290,8 @@ private struct CompletionPopup: View {
             }
             DispatchQueue.main.async {
                 phase = .done
+                // 存完直接收掉視窗、進 PostWorking_2（working2 §25），不再等使用者按「完成」。
+                onComplete()
             }
         }
     }
@@ -1449,48 +1446,26 @@ private struct CompletionPopup: View {
                     .frame(height: 56)
             }
 
-            HStack(spacing: 12) {
-                if phase != .done {
-                    Button(action: performExport) {
-                        Text(exportButtonTitle)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 10)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(Color.white)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 6)
-                                            .stroke(Color.black, lineWidth: 1.5)
-                                    )
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!isExportButtonEnabled)
-                    .opacity(isExportButtonEnabled ? 1 : 0.5)
-                }
-
-                Button(action: onComplete) {
-                    Text("完成")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 10)
-                        .background(
+            // 只用來顯示倒數，永遠不可點（working2 §25）：儲存在階段 B 出現時自動開始，
+            // 存完由 runExport() 直接呼叫 onComplete()，所以也不再有「完成」按鈕。
+            Text(exportButtonTitle)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.white)
+                        .overlay(
                             RoundedRectangle(cornerRadius: 6)
-                                .fill(Color.white)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 6)
-                                        .stroke(Color.black, lineWidth: 1.5)
-                                )
+                                .stroke(Color.black, lineWidth: 1.5)
                         )
-                }
-                .buttonStyle(.plain)
-                .disabled(!isCompleteButtonEnabled)
-                .opacity(isCompleteButtonEnabled ? 1 : 0.5)
-            }
-            .padding(12)
+                )
+                .opacity(0.5)
+                .padding(12)
+        }
+        .onAppear {
+            performExport()
         }
     }
 }

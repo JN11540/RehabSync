@@ -47,8 +47,6 @@ struct PostWorking_22: View {
     // `formatSeconds(ms:)` 已隨 §4 移除 —— 它的兩個使用者
     // 「整局平均弓步維持時長」與「本組平均弓步維持時長」都不在了。
 
-    @State private var showReturnConfirm = false
-
     var body: some View {
         ZStack {
             HStack(spacing: 0) {
@@ -57,7 +55,7 @@ struct PostWorking_22: View {
                         VStack(alignment: .leading, spacing: Self.sectionSpacing) {
                             PostWorking22Header()
                             PostWorking22StatsBlock(treatmentResult: treatmentResult,
-                                                    onRequestReturn: { showReturnConfirm = true })
+                                                    onRequestReturn: onReturnToDashboard)  // 直接回總覽，不再跳確認視窗（postworking22-realdata-plan.md §7）
 
                             // 🔴 不可以加 `.frame(maxHeight: .infinity)`（§4.4）——
                             // 那會把卡片撐滿畫面高度、內容再多也不長高，外層 ScrollView
@@ -71,16 +69,6 @@ struct PostWorking_22: View {
                 .background(Self.panelBackground)
             }
             .background(Color.white)
-
-            if showReturnConfirm {
-                Color.black.opacity(0.3)
-                    .ignoresSafeArea()
-
-                PostWorking22ReturnConfirmDialog(
-                    onCancel: { showReturnConfirm = false },
-                    onConfirm: onReturnToDashboard
-                )
-            }
         }
         .ignoresSafeArea()
     }
@@ -265,57 +253,6 @@ private struct PostWorking22StatsBlock: View {
         }
         // ⚠️ GeometryReader 會吃掉高度，外層要補回整塊的高度。
         .frame(height: totalHeight)
-    }
-}
-
-/// 「回到總覽」的確認視窗：以小視窗疊在目前這頁上面顯示，比照 `PostWorking_9`／`PostWorking_2` 的做法，
-/// 不用 `.fullScreenCover` 另外跳出一個全白頁面。
-private struct PostWorking22ReturnConfirmDialog: View {
-    let onCancel: () -> Void
-    let onConfirm: () -> Void
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            VStack(spacing: 24) {
-                Text("確定要回到總覽嗎？")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Color.black)
-                    .multilineTextAlignment(.center)
-
-                Button {
-                    onConfirm()
-                } label: {
-                    Text("確定")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Color.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(PostWorking_22.darkPurple)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(28)
-            .padding(.top, 12)
-            .frame(width: 320)
-            .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 20))
-            .shadow(color: .black.opacity(0.1), radius: 12, y: 4)
-
-            Button {
-                onCancel()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(PostWorking_22.darkPurple)
-                    .frame(width: 32, height: 32)
-                    .background(Color.white)
-                    .clipShape(Circle())
-                    .shadow(color: .black.opacity(0.1), radius: 3, y: 1)
-            }
-            .buttonStyle(.plain)
-            .offset(x: 8, y: -8)
-        }
     }
 }
 
