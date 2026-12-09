@@ -296,6 +296,82 @@ func createAppDatabase() throws -> DatabaseQueue {
         try db.execute(sql: "UPDATE exercise SET target_angle = 30 WHERE id = 22 AND target_angle = 50")
     }
 
+    // exercise 加處方上下限 9 欄（database-schema.md「v16」）：
+    //   sets_min／sets_default／sets_max                         組數
+    //   reps_min／reps_default／reps_max                         每組次數
+    //   set_rest_time_min／set_rest_time_default／set_rest_time_max 組間休息（秒）
+    //
+    // GRDB 的 migration 只在**升版那一次**執行，不是每次開 app。
+    //
+    // ① 缺哪個欄位才加哪個（比照 v3 先查欄位）—— 開發中的資料庫可能已經手動加過部分欄位，
+    //    無條件 `add(column:)` 會因欄位重複整個失敗。NOT NULL 一定要有預設值，先給 0。
+    // ② 從 bundle 的 exercise.json 回填，**只填 9 欄全是 0 的列**（＝從未拿到值）——
+    //    日後設定頁若開放編輯，治療師改過的值不會被覆蓋（同 v15 的原則）。
+    // ③ 讀不到／解不開 JSON 時只印 log、不拋錯：migration 失敗 app 會開不起來，
+    //    代價遠大於欄位暫時留 0。
+    //
+    // ⚠️ 全新安裝時這裡 exercise 表是空的、UPDATE 不會命中任何列，值由之後的 seed 寫入。
+    // ⚠️ 只回填一次：v16 跑過之後再改 exercise.json，已安裝的平板不會更新，要另寫 migration。
+    migrator.registerMigration("v16") { db in
+        let existing = Set(try db.columns(in: "exercise").map(\.name))
+        let missing = ExercisePrescriptionLimitsDTO.columns.filter { !existing.contains($0) }
+        if !missing.isEmpty {
+            try db.alter(table: "exercise") { t in
+                for column in missing {
+                    t.add(column: column, .integer).notNull().defaults(to: 0)
+                }
+            }
+        }
+
+        guard let url = Bundle.main.url(forResource: "exercise", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let dtos = try? JSONDecoder().decode([ExercisePrescriptionLimitsDTO].self, from: data)
+        else {
+            print("[migration v16] ⚠️ 讀不到 exercise.json，處方上下限維持 0（未設定）")
+            return
+        }
+
+        let columns = ExercisePrescriptionLimitsDTO.columns
+        let setClause = columns.map { "\($0) = ?" }.joined(separator: ", ")
+        let allZero = columns.map { "\($0) = 0" }.joined(separator: " AND ")
+        let sql = "UPDATE exercise SET \(setClause) WHERE id = ? AND \(allZero)"
+        for dto in dtos {
+            try db.execute(sql: sql, arguments: StatementArguments(dto.values + [dto.id]))
+        }
+        print("[migration v16] ✅ 已從 exercise.json 回填處方上下限（\(dtos.count) 筆）")
+    }
+
     try migrator.migrate(dbQueue)
     return dbQueue
+}
+
+/// migration v16 專用：只解 exercise.json 的 `id` 與 9 個處方上下限欄位。
+///
+/// 🔴 刻意不重用 `ExerciseDTO` —— migration 的行為要固定在寫下它的那一刻，
+/// 日後 `ExerciseDTO` 加了必填欄位、JSON 沒跟上時，不應該讓這個 migration 跟著解碼失敗。
+private struct ExercisePrescriptionLimitsDTO: Decodable {
+    let id: Int
+    let sets_min: Int?
+    let sets_default: Int?
+    let sets_max: Int?
+    let reps_min: Int?
+    let reps_default: Int?
+    let reps_max: Int?
+    let set_rest_time_min: Int?
+    let set_rest_time_default: Int?
+    let set_rest_time_max: Int?
+
+    /// 欄位順序與 `values` 一一對應，改一邊要改另一邊。
+    static let columns = [
+        "sets_min", "sets_default", "sets_max",
+        "reps_min", "reps_default", "reps_max",
+        "set_rest_time_min", "set_rest_time_default", "set_rest_time_max",
+    ]
+
+    /// 缺值填 0（＝未設定），與 seed 的規則一致。
+    var values: [Int] {
+        [sets_min, sets_default, sets_max,
+         reps_min, reps_default, reps_max,
+         set_rest_time_min, set_rest_time_default, set_rest_time_max].map { $0 ?? 0 }
+    }
 }

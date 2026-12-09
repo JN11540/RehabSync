@@ -94,18 +94,22 @@ class ExerciseViewModel {
                         act_stage3: dto.act_stage3,
                         rep_stage4: dto.rep_stage4,
                         act_stage4: dto.act_stage4,
-                        // exercise.json 沒有 target_angle 欄位，依 id 現算。
-                        // 🔴 規則必須與 migration v12 ＋ v15 疊加後的結果一致
-                        // （9 → 20、22 → 30、其餘 → 45；settings-plan.md 附錄 C）：
-                        // 這裡走的是「全新安裝」路徑，v12／v15 走的是「既有安裝」路徑，
-                        // 兩條路徑填出不同的值就會變成同一個 app 兩種資料。
-                        target_angle: { () -> Double in
-                            switch dto.id {
-                            case 9:  return 20
-                            case 22: return 30
-                            default: return 45
-                            }
-                        }()
+                        // 讀 exercise.json 的 target_angle，null 填保底值 45（settings-plan.md 附錄 C.7）。
+                        // 🔴 這是「全新安裝」路徑；既有安裝維持 v12＋v15 的結果（2=45、9=20、22=30），
+                        // 兩條路徑**刻意不一致**、已確認接受 —— 不要為了「一致」去加 migration 覆蓋既有值。
+                        target_angle: dto.target_angle ?? Exercise.fallbackTargetAngle,
+                        // v16 的 9 個欄位：直接取 JSON 的值，缺值填 0（＝未設定）。
+                        // 🔴 與 migration v16 的回填來源是同一份 JSON —— 全新安裝走這裡、
+                        // 升版走 v16，兩條路徑拿到的值才會一樣。
+                        sets_min: dto.sets_min ?? 0,
+                        sets_default: dto.sets_default ?? 0,
+                        sets_max: dto.sets_max ?? 0,
+                        reps_min: dto.reps_min ?? 0,
+                        reps_default: dto.reps_default ?? 0,
+                        reps_max: dto.reps_max ?? 0,
+                        set_rest_time_min: dto.set_rest_time_min ?? 0,
+                        set_rest_time_default: dto.set_rest_time_default ?? 0,
+                        set_rest_time_max: dto.set_rest_time_max ?? 0
                     )
                     // 🔴 用 upsert，不要用 `insert(onConflict: .replace)`。
                     // INSERT OR REPLACE 遇到主鍵衝突是「先刪除既有列、再插入」——
