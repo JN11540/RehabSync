@@ -44,8 +44,18 @@ struct DashboardStepGuideContent: View {
     /// 依 `id` 遞增（1 → 22）。
     /// 🔴 排序在這裡做：`ExerciseViewModel.fetchAll()` 沒有 `ORDER BY`，
     /// 順序不保證；那個函式是側邊欄、設定頁共用的，不要去改它。
+    /// 已實作遊戲的四個動作（膝關節終端伸展／部分蹲／登階運動／前跨步弓步蹲），排在頁面最上面。
+    /// ⚠️ 與 `imageExerciseIds`／`stepGuideDestinations` 目前是同一組 id，但意義不同（置頂順序），
+    /// 刻意分開；與設定頁「參數設定」的 `pinnedExerciseIds`（settings-plan.md 附錄 D.8）是同一份清單的兩個副本。
+    private static let pinnedExerciseIds: [Int64] = [2, 9, 12, 22]
+
+    /// 卡片順序：`pinnedExerciseIds` 依 id 排最上面，其餘接在後面、依 `id` 遞增。
+    /// 藍粉交錯依**排序後的位置**決定，所以置頂後第 1 張（膝關節終端伸展）仍是藍色。
     private var sortedExercises: [Exercise] {
-        exerciseVM.exercises.sorted { ($0.id ?? 0) < ($1.id ?? 0) }
+        let all = exerciseVM.exercises.sorted { ($0.id ?? 0) < ($1.id ?? 0) }
+        let pinned = all.filter { Self.pinnedExerciseIds.contains($0.id ?? -1) }
+        let others = all.filter { !Self.pinnedExerciseIds.contains($0.id ?? -1) }
+        return pinned + others
     }
 
     /// 卡片是固定大小（`StepGuideCard.size`），一列放幾張由螢幕寬度決定：

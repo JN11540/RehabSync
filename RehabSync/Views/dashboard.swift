@@ -138,6 +138,8 @@ struct Dashboard: View {
     /// ⚠️ 放在 `Dashboard`（不是設定面板）裡，比照 `showTargetAngleEditModal` ——
     /// 設定面板的「藍芽裝置綁定」那一塊掛著 `.id(statusTick)` 會被週期性重建。
     @State private var showDateRangeEditModal = false
+    /// 「參數設定」視窗（settings-plan.md 附錄 D）。放在 `Dashboard` 的理由同上。
+    @State private var showParameterEditModal = false
     @State private var deviceStatusTick = 0
     @Environment(BluetoothViewModel.self) private var btVM
     private let deviceVM = DeviceViewModel()
@@ -221,6 +223,7 @@ struct Dashboard: View {
                         onBluetoothBindingTap: { showBluetoothBindingModal = true },
                         onTargetAngleEditTap: { showTargetAngleEditModal = true },
                         onDateRangeEditTap: { showDateRangeEditModal = true },
+                        onParameterEditTap: { showParameterEditModal = true },
                         statusTick: deviceStatusTick
                     )
                         .padding(28)
@@ -283,6 +286,16 @@ struct Dashboard: View {
                 // 同樣 640×520（settings-plan.md 附錄 B.5）。
                 DashboardDateRangeEditModal(onClose: { showDateRangeEditModal = false })
                     .frame(width: 640, height: 520)
+            }
+
+            if showParameterEditModal {
+                Color.black.opacity(0.25)
+                    .ignoresSafeArea()
+
+                // 🔴 800×640，**刻意比其他設定視窗（640×520）大**（附錄 D）——
+                // 右欄要放名稱＋2 個日期＋3 條拉 bar，640×520 塞不下。
+                DashboardParameterEditModal(onClose: { showParameterEditModal = false })
+                    .frame(width: 800, height: 640)
             }
         }
         .task {
@@ -452,6 +465,8 @@ private struct DashboardSettingsPanel: View {
     /// `device` 表已經有 2 筆紀錄（不論目前是否有實際連線）就不能再綁新裝置，
     /// 跟人形圖／藍芽裝置綁定視窗左欄「最多同時綁 2 顆」是同一條規則，共用 `DeviceBindingRules`。
     var onDateRangeEditTap: () -> Void = {}
+    /// 「參數設定」編輯鈕（settings-plan.md 附錄 D）。
+    var onParameterEditTap: () -> Void = {}
 
     /// 每 5 秒 +1 的裝置狀態脈搏。⚠️ **只用來重建「藍芽裝置綁定」那一塊**，
     /// 不要拿去 `.id()` 整個設定頁（理由見呼叫端的註解）。
@@ -520,6 +535,22 @@ private struct DashboardSettingsPanel: View {
                     DashboardSettingsSectionTitle(text: "起訖點設定")
 
                     Button(action: onDateRangeEditTap) {
+                        Text("編輯")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 12)
+                            .background(DashboardPalette.indigo)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // settings-plan.md 附錄 D：依日期區間改寫 treatment_content 的組數／次數／組間休息。
+                VStack(alignment: .leading, spacing: 16) {
+                    DashboardSettingsSectionTitle(text: "參數設定")
+
+                    Button(action: onParameterEditTap) {
                         Text("編輯")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.white)
@@ -1646,6 +1677,314 @@ private struct DashboardTargetAngleEditModal: View {
                 Spacer()
             }
             .padding(24)
+        }
+    }
+}
+
+// MARK: - Parameter Edit Modal（settings-plan.md 附錄 D）
+
+/// 「設定」頁「參數設定」按鈕跳出的視窗：左欄 22 個動作、右欄起迄日期＋組數／次數／組間休息三條拉 bar。
+/// 外框／標題列／叉叉／左欄樣式比照 `DashboardTargetAngleEditModal`。
+///
+/// 按右下角確定：把「這個動作、`date` 落在起迄日期內、還沒打過」的 `treatment_content`
+/// 的 `sets`／`reps`／`set_rest_time` **三個一起**改寫成三條拉 bar 的值，然後直接關閉（附錄 D.7）。
+/// 不跳二次確認、改了無法復原（已確認接受）。
+///
+/// ⚠️ 只改 `treatment_content`（處方），**不改 `exercise` 的上下限／預設值**。
+private struct DashboardParameterEditModal: View {
+    let onClose: () -> Void
+
+    @State private var exerciseVM = ExerciseViewModel()
+    @State private var contentVM = TreatmentContentViewModel()
+    /// 存 `id` 不存值，理由同 `DashboardTargetAngleEditModal.selectedId`。
+    @State private var selectedId: Int64?
+
+    /// 🔴 起點最早是**今天**（附錄 D.9）：過去的處方可能已經打過，改掉會讓舊場次的
+    /// 「排定組數」與 `treatment_result` 的實際紀錄對不起來（`treatment_result` 沒有這三個值的快照）。
+    /// 今天的處方若**已經打完**，由寫入條件排除（`prescriptionFilterSQL` 的 `NOT IN treatment_result`）。
+    /// 起點、終點預設都是今天。
+    @State private var startDate = Self.today
+    @State private var endDate = Self.today
+
+    @State private var draftSets: Double = 0
+    @State private var draftReps: Double = 0
+    @State private var draftRest: Double = 0
+
+    /// 可選的最早日期：台北時區的今天午夜。
+    private static var today: Date {
+        taipeiCalendar().startOfDay(for: Date())
+    }
+
+    /// 已實作遊戲的四個動作（膝關節終端伸展／部分蹲／登階運動／前跨步弓步蹲），
+    /// 左欄排最上面（settings-plan.md 附錄 D.8）。
+    private static let pinnedExerciseIds: [Int64] = [2, 9, 12, 22]
+
+    /// 左欄順序：`pinnedExerciseIds` 依 id 排最上面，其餘接在後面、依 `id` 遞增。
+    /// 22 個動作仍然全部可編輯，排序只影響位置。
+    /// ⚠️ 排序做在這裡，不動 `ExerciseViewModel.fetchAll()`（理由同目標角度編輯）。
+    private var sortedExercises: [Exercise] {
+        let all = exerciseVM.exercises.sorted { ($0.id ?? 0) < ($1.id ?? 0) }
+        let pinned = all.filter { Self.pinnedExerciseIds.contains($0.id ?? -1) }
+        let others = all.filter { !Self.pinnedExerciseIds.contains($0.id ?? -1) }
+        return pinned + others
+    }
+
+    private var selected: Exercise? {
+        guard let selectedId else { return nil }
+        return exerciseVM.exercises.first { $0.id == selectedId }
+    }
+
+    /// 切換動作時三條拉 bar 回到**該動作的預設值**（附錄 D.4）；日期不重設，沿用目前選的區間。
+    private func select(_ exercise: Exercise) {
+        selectedId = exercise.id
+        draftSets = Double(exercise.sets_default)
+        draftReps = Double(exercise.reps_default)
+        draftRest = Double(exercise.set_rest_time_default)
+    }
+
+    /// 寫入用的區間（台北午夜秒數，半開）：`[max(起點, 今天), 終點隔天)`。
+    ///
+    /// 🔴 下界**在這裡再夾一次今天**：DatePicker 只在開窗／重繪時擋，
+    /// 視窗開著跨過午夜時已選的起點會變成「昨天」（附錄 D.6 第 4 點）。
+    private var writeRange: (from: Int, toExclusive: Int) {
+        let calendar = taipeiCalendar()
+        let start = max(calendar.startOfDay(for: startDate), Self.today)
+        let endNextDay = calendar.date(byAdding: .day, value: 1,
+                                       to: calendar.startOfDay(for: endDate)) ?? endDate
+        return (Int(start.timeIntervalSince1970), Int(endNextDay.timeIntervalSince1970))
+    }
+
+    /// 區間內會被改到的處方筆數；畫面即時顯示，0 筆時確定鈕反灰。
+    private var matchingCount: Int {
+        guard let id = selected?.id else { return 0 }
+        let r = writeRange
+        return contentVM.countPrescriptions(exerciseId: Int(id),
+                                            fromSeconds: r.from, toSecondsExclusive: r.toExclusive)
+    }
+
+    /// 三條 bar 的上下限都要合法（`0 < min ≤ max`）才能寫 ——
+    /// 不合法時畫面上沒有 Slider，draft 可能是 0，寫進去會變成「0 組」。
+    private func isWritable(min: Int, max: Int) -> Bool { min > 0 && min <= max }
+
+    private var isConfirmDisabled: Bool {
+        guard let s = selected,
+              isWritable(min: s.sets_min, max: s.sets_max),
+              isWritable(min: s.reps_min, max: s.reps_max),
+              isWritable(min: s.set_rest_time_min, max: s.set_rest_time_max)
+        else { return true }
+        return matchingCount == 0
+    }
+
+    private func handleConfirm() {
+        guard !isConfirmDisabled, let s = selected, let id = s.id else { return }
+        // 夾進 [min, max]：預設值若不在範圍內（資料異常），Slider 沒被動過時 draft 會是範圍外的值。
+        func clamp(_ v: Double, _ lo: Int, _ hi: Int) -> Int { Swift.min(Swift.max(Int(v), lo), hi) }
+        let r = writeRange
+        contentVM.updatePrescriptions(
+            exerciseId: Int(id), fromSeconds: r.from, toSecondsExclusive: r.toExclusive,
+            sets: clamp(draftSets, s.sets_min, s.sets_max),
+            reps: clamp(draftReps, s.reps_min, s.reps_max),
+            setRestTime: clamp(draftRest, s.set_rest_time_min, s.set_rest_time_max)
+        )
+        onClose()
+    }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            RoundedRectangle(cornerRadius: 16)
+                .fill(Color.white)
+                .shadow(color: .black.opacity(0.2), radius: 20, y: 8)
+
+            VStack(spacing: 0) {
+                HStack {
+                    Text("參數設定")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(Color.black)
+                        .padding(.leading, 24)
+
+                    Spacer()
+
+                    Button(action: onClose) {
+                        ZStack {
+                            Circle()
+                                .fill(Color.white)
+                            Circle()
+                                .stroke(DashboardPalette.indigo, lineWidth: 1.5)
+                            Image(systemName: "xmark")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(DashboardPalette.indigo)
+                        }
+                        .frame(width: 50, height: 50)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, 16)
+                }
+                .padding(.top, 16)
+                .padding(.bottom, 16)
+
+                HStack(spacing: 0) {
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 12) {
+                            ForEach(sortedExercises, id: \.id) { exercise in
+                                let isSelected = exercise.id == selectedId
+
+                                Text(exercise.name)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(isSelected ? .white : Color.black)
+                                    .lineLimit(2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(12)
+                                    .background(isSelected ? DashboardPalette.indigoDark : DashboardPalette.indigoFaint)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { select(exercise) }
+                            }
+                        }
+                        .padding(16)
+                    }
+                    .frame(width: 220)
+
+                    Rectangle()
+                        .fill(Color.black.opacity(0.08))
+                        .frame(width: 1)
+
+                    // 800×640 下不需要捲，包 ScrollView 只是保險（字級放大等情況）。
+                    ScrollView(showsIndicators: false) {
+                        rightPane
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+            }
+
+            // 右下角確定鈕，樣式比照 `DashboardTargetAngleEditModal`。
+            Button(action: handleConfirm) {
+                ZStack {
+                    Circle()
+                        .fill(DashboardPalette.indigo)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 50, height: 50)
+                .padding(16)
+            }
+            .buttonStyle(.plain)
+            .disabled(isConfirmDisabled)
+            .opacity(isConfirmDisabled ? 0.4 : 1)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(Color.black.opacity(0.06), lineWidth: 1)
+        )
+        .onAppear {
+            exerciseVM.fetchAll()
+            if let first = sortedExercises.first { select(first) }
+        }
+    }
+
+    @ViewBuilder
+    private var rightPane: some View {
+        if let selected {
+            VStack(alignment: .leading, spacing: 24) {
+                Text(selected.name)
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(Color.black)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("套用日期")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(DashboardPalette.mutedText)
+                    // 起點：今天以後。終點：不得早於起點 —— 用 DatePicker 的 `in:` 直接擋，
+                    // 畫面上不可能選出非法區間，所以不需要錯誤提示。
+                    DatePicker("起點", selection: $startDate, in: Self.today..., displayedComponents: .date)
+                        .datePickerStyle(.compact)
+                    DatePicker("終點", selection: $endDate, in: startDate..., displayedComponents: .date)
+                        .datePickerStyle(.compact)
+                }
+                .onChange(of: startDate) { _, newValue in
+                    // 起點往後拉超過終點時，終點跟著移到起點，避免殘留非法區間。
+                    if endDate < newValue { endDate = newValue }
+                }
+
+                DashboardParameterSliderRow(title: "組數", unit: "組", value: $draftSets,
+                                            min: selected.sets_min, max: selected.sets_max,
+                                            defaultValue: selected.sets_default)
+                DashboardParameterSliderRow(title: "每組次數", unit: "下", value: $draftReps,
+                                            min: selected.reps_min, max: selected.reps_max,
+                                            defaultValue: selected.reps_default)
+                DashboardParameterSliderRow(title: "組間休息", unit: "秒", value: $draftRest,
+                                            min: selected.set_rest_time_min, max: selected.set_rest_time_max,
+                                            defaultValue: selected.set_rest_time_default)
+
+                // 即時筆數（附錄 D.7）：0 筆時確定鈕反灰，避免「按了沒改到東西卻像成功」。
+                let count = matchingCount
+                Text(count > 0
+                     ? "區間內有 \(count) 筆處方會被修改（組數、次數、組間休息三項一起改）。"
+                     : "區間內沒有這個動作尚未進行的處方。")
+                    .font(.system(size: 14, weight: count > 0 ? .medium : .regular))
+                    .foregroundStyle(count > 0 ? DashboardPalette.indigo : DashboardPalette.mutedText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(24)
+            // 右下角確定鈕會蓋住右欄底部，留出空間。
+            .padding(.bottom, 60)
+        }
+    }
+}
+
+/// 參數設定的一條拉 bar：範圍固定是該動作的 `*_min`…`*_max`（不可編輯），單一滑塊選值。
+///
+/// 🔴 上下限是 0（＝未設定／v16 回填失敗）或 `min > max` 時**不畫 Slider**：
+/// `ClosedRange(min...max)` 在 `min > max` 時會直接 crash，0 也不是合法範圍（database-schema.md v16）。
+private struct DashboardParameterSliderRow: View {
+    let title: String
+    let unit: String
+    @Binding var value: Double
+    let min: Int
+    let max: Int
+    let defaultValue: Int
+
+    private var isValidRange: Bool { min > 0 && min < max }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(Color.black)
+                Spacer()
+                if isValidRange || (min > 0 && min == max) {
+                    Text("\(Int(value)) \(unit)")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(DashboardPalette.indigo)
+                }
+            }
+
+            if isValidRange {
+                // step: 1 —— 三個欄位在資料庫都是 INTEGER。
+                Slider(value: $value, in: Double(min)...Double(max), step: 1)
+                    .tint(DashboardPalette.indigo)
+
+                HStack {
+                    Text("\(min)")
+                    Spacer()
+                    Text("預設 \(defaultValue)")
+                    Spacer()
+                    Text("\(max)")
+                }
+                .font(.system(size: 13))
+                .foregroundStyle(DashboardPalette.mutedText)
+            } else if min > 0 && min == max {
+                Text("此動作固定為 \(min) \(unit)，不可調整。")
+                    .font(.system(size: 13))
+                    .foregroundStyle(DashboardPalette.mutedText)
+            } else {
+                Text("尚未設定上下限。")
+                    .font(.system(size: 13))
+                    .foregroundStyle(DashboardPalette.mutedText)
+            }
         }
     }
 }
