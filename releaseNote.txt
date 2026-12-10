@@ -1,4 +1,15 @@
 editor: 邱炫宸
+date: 2026/12/10
+version: 1.9.0.patch
+
+[optimize][T-0048]: 調整 exercise json 目標角度設定
+[new][T-0049]: 設定所有動作上限參數、下限參數、預設值參數
+[optimize][T-0050]: 簡化 PreWorking 流程
+[bug][T-0051]: 修正升版時 migration 外鍵檢查導致啟動閃退
+
+-------------------------------------------
+
+editor: 邱炫宸
 date: 2026/11/23
 version: 1.8.0
 
