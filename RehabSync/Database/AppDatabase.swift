@@ -291,7 +291,10 @@ func createAppDatabase() throws -> DatabaseQueue {
     // 也會被當成沒改過而換成新值 —— 欄位沒有「是否被編輯過」的紀錄，分不出來。
     //
     // ⚠️ 已打完的場次不受影響：結果頁讀的是 `treatment_result.target_angle` 快照（v13）。
-    migrator.registerMigration("v15") { db in
+    // 🔴 `.immediate`：只動 `exercise`、不碰外鍵，不需要 GRDB 預設（`.deferred`）在結尾掃整個資料庫的
+    // `foreign_key_check` —— 那會讓「其他表的舊外鍵不一致」也讓這個 migration 拋錯 → `try!` crash，
+    // 且大資料量時拖慢啟動（database-schema.md「Migration 的外鍵檢查設定」）。
+    migrator.registerMigration("v15", foreignKeyChecks: .immediate) { db in
         try db.execute(sql: "UPDATE exercise SET target_angle = 20 WHERE id = 9 AND target_angle = 45")
         try db.execute(sql: "UPDATE exercise SET target_angle = 30 WHERE id = 22 AND target_angle = 50")
     }
@@ -312,7 +315,8 @@ func createAppDatabase() throws -> DatabaseQueue {
     //
     // ⚠️ 全新安裝時這裡 exercise 表是空的、UPDATE 不會命中任何列，值由之後的 seed 寫入。
     // ⚠️ 只回填一次：v16 跑過之後再改 exercise.json，已安裝的平板不會更新，要另寫 migration。
-    migrator.registerMigration("v16") { db in
+    // 🔴 `.immediate`：理由同 v15。`ADD COLUMN` 不重建表、新欄位沒有 REFERENCES，外鍵開著也能執行。
+    migrator.registerMigration("v16", foreignKeyChecks: .immediate) { db in
         let existing = Set(try db.columns(in: "exercise").map(\.name))
         let missing = ExercisePrescriptionLimitsDTO.columns.filter { !existing.contains($0) }
         if !missing.isEmpty {
