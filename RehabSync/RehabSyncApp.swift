@@ -6,7 +6,6 @@ struct RehabSyncApp: App {
         ExerciseViewModel().seedIfNeeded()
         BluetoothViewModel().seedIfNeeded()
         NoteViewModel().seedIfNeeded()
-        DeviceViewModel().cleanupIfNeeded()
     }
 
     var body: some Scene {
